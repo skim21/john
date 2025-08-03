@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>RPG 단검 게임 - 마스터의 모험 (고급 버전)</title>
+    <style>
+        body { 
+            margin: 0; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            height: 100vh; 
+            background: #1a1a1a;
+            font-family: 'Courier New', monospace;
+            color: #fff;
+        }
+        #gameContainer {
+            text-align: center;
+        }
+        canvas { 
+            border: 3px solid #ff6b35; 
+            background: #2d2d2d;
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(255,107,53,0.3);
+        }
+        #gameInfo {
+            margin: 15px 0;
+            font-size: 18px;
+            font-weight: bold;
+            color: #ff6b35;
+        }
+        #instructions {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #ccc;
+            background: #333;
+            padding: 10px;
+            border-radius: 8px;
+            border: 2px solid #ff6b35;
+        }
+        .dagger-info {
+            display: flex;
+            justify-content: space-around;
+            margin: 10px 0;
+            padding: 10px;
+            background: #333;
+            border-radius: 8px;
+        }
+        .dagger-type {
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .dagger-type:hover {
+            transform: scale(1.1);
+        }
+        .dagger-type.active {
+            border: 2px solid #ff6b35;
+            background: #ff6b35;
+            color: #000;
+        }
+        #multiplayerControls {
+            margin-top: 10px;
+            padding: 10px;
+            background: #444;
+            border-radius: 8px;
+            border: 2px solid #4CAF50;
+        }
+        .item {
+            display: inline-block;
+            margin: 5px;
+            padding: 5px 10px;
+            background: #555;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .item:hover {
+            background: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <div id="gameInfo">
+            <div>체력: <span id="health">100</span>/<span id="maxHealth">100</span> | 단검: <span id="daggerCount">20</span> | 점수: <span id="score">0</span></div>
+            <div>레벨: <span id="level">1</span> | 경험치: <span id="experience">0</span>/<span id="nextLevel">100</span> | 스킬포인트: <span id="skillPoints">0</span></div>
+            <div>시간: <span id="time">60</span>초 | 맵: <span id="map">1</span> | 스테이지: <span id="stage">1</span> | 처치: <span id="enemiesKilled">0</span></div>
+            <div>플레이어2 체력: <span id="player2Health">100</span> | 모드: <span id="gameMode">싱글플레이어</span></div>
+        </div>
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <div class="dagger-info">
+            <div class="dagger-type active" data-type="normal">🗡️ 일반 단검</div>
+            <div class="dagger-type" data-type="fire">🔥 화염 단검</div>
+            <div class="dagger-type" data-type="ice">❄️ 얼음 단검</div>
+            <div class="dagger-type" data-type="poison">☠️ 독 단검</div>
+            <div class="dagger-type" data-type="lightning">⚡ 번개 단검</div>
+        </div>
+        <div id="multiplayerControls">
+            <button onclick="toggleMultiplayer()">멀티플레이어 모드</button>
+            <button onclick="useHealthPotion()">체력 포션 사용</button>
+            <button onclick="useDaggerUpgrade()">단검 강화</button>
+        </div>
+        <div id="instructions">
+            🎮 조작법: WASD 이동 | 스페이스바 단검 발사 | 1-5키 단검 타입 | M키 맵 변경 | J키 점프
+            <br>멀티플레이어: 플레이어2는 방향키로 이동, 엔터키로 단검 발사
+            <br>맵1(초원): 🐦 새 - ⚡ 번개 단검 | 맵2(바다): 🟢 슬라임 - ☠️ 독 단검 | 맵3(지옥): 👹 고블린 - 🔥 화염 단검
+            <br>맵4(천국): 🗿 골렘 - ❄️ 얼음 단검 | 맵5(보스전): 🐉 드래곤 - 🔥 화염 단검
+        </div>
+    </div>
+
+    <script>
+        console.log("🗿 골렘의 고급 RPG 단검 게임이 시작되었습니다!");
+        
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 게임 상태 (확장)
+        let gameState = {
+            score: 0,
+            health: 100,
+            maxHealth: 100,
+            daggerCount: 20,
+            time: 60,
+            map: 1,
+            stage: 1,
+            gameOver: false,
+            reloading: false,
+            reloadTimer: 0,
+            enemiesKilled: 0,
+            experience: 0,
+            level: 1,
+            skillPoints: 0,
+            nextLevelExp: 100,
+            gameMode: 'single', // 'single' or 'multiplayer'
+            achievements: {
+                firstKill: false,
+                level10: false,
+                score1000: false,
+                bossKiller: false
+            },
+            statistics: {
+                totalDamage: 0,
+                totalShots: 0,
+                playTime: 0,
+                bestScore: 0
+            }
+        };
+
+        // 플레이어 (이동 가능)
+        const player = {
+            x: 100,
+            y: 300,
+            width: 60,
+            height: 80,
+            color: '#4169e1',
+            velocityX: 0,
+            velocityY: 0,
+            speed: 5,
+            jumpPower: 15,
+            onGround: true,
+            canJump: true,
+            attackPower: 1,
+            defense: 1
+        };
+
+        // 플레이어2 (멀티플레이어용)
+        const player2 = {
+            x: 150,
+            y: 300,
+            width: 60,
+            height: 80,
+            color: '#ff6b35',
+            velocityX: 0,
+            velocityY: 0,
+            speed: 5,
+            jumpPower: 15,
+            onGround: true,
+            canJump: true,
+            health: 100,
+            maxHealth: 100,
+            daggerCount: 20
+        };
+
+        // 아이템 시스템
+        const items = {
+            healthPotions: 3,
+            daggerUpgrades: 2,
+            experienceBoosters: 1
+        };
+
+        // 단검 시스템 (확장)
+        const daggerTypes = {
+            normal: {
+                name: "일반 단검",
+                damage: 6,
+                speed: 8,
+                color: '#silver',
+                icon: '🗡️',
+                unlocked: true,
+                level: 1
+            },
+            fire: {
+                name: "화염 단검",
+                damage: 3,
+                speed: 7,
+                color: '#ff4500',
+                icon: '🔥',
+                unlocked: true,
+                level: 1
+            },
+            ice: {
+                name: "얼음 단검",
+                damage: 3,
+                speed: 6,
+                color: '#87ceeb',
+                icon: '❄️',
+                unlocked: true,
+                level: 1
+            },
+            poison: {
+                name: "독 단검",
+                damage: 3,
+                speed: 9,
+                color: '#32cd32',
+                icon: '☠️',
+                unlocked: true,
+                level: 1
+            },
+            lightning: {
+                name: "번개 단검",
+                damage: 3,
+                speed: 10,
+                color: '#ffff00',
+                icon: '⚡',
+                unlocked: true,
+                level: 1
+            }
+        };
+
+        let currentDaggerType = 'normal';
+        let daggers = [];
+        let enemies = [];
+        let mouseX = 0;
+        let mouseY = 0;
+
+        // 데미지 텍스트 배열 (전역 변수로 이동)
+        let damageTexts = [];
+
+        // 키보드 입력 상태
+        const keys = {};
+        const player2Keys = {};
+
+        // 적 생성 타이머 (전역 변수로 이동)
+        let enemySpawnTimer = 0;
+        let enemySpawnDelay = 48;
+        let shouldSpawnEnemy = true;
+
+        // 단검 타입 변경 (클릭)
+        document.querySelectorAll('.dagger-type').forEach(button => {
+            button.addEventListener('click', () => {
+                const type = button.dataset.type;
+                currentDaggerType = type;
+                document.querySelectorAll('.dagger-type').forEach(b => b.classList.remove('active'));
+                button.classList.add('active');
+                console.log(`단검 타입 변경: ${daggerTypes[type].name}`);
+            });
+        });
+
+        // 키보드 입력 (확장)
+        document.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            
+            // 플레이어1 조작
+            if (e.code === 'Space' && !gameState.reloading && gameState.daggerCount > 0) {
+                throwDagger();
+            }
+            
+            // 단검 타입 변경 (1-5키)
+            if (e.key >= '1' && e.key <= '5') {
+                const types = ['normal', 'fire', 'ice', 'poison', 'lightning'];
+                const type = types[parseInt(e.key) - 1];
+                currentDaggerType = type;
+                document.querySelectorAll('.dagger-type').forEach(b => b.classList.remove('active'));
+                document.querySelector(`[data-type="${type}"]`).classList.add('active');
+                console.log(`키보드로 단검 타입 변경: ${daggerTypes[type].name}`);
+            }
+            
+            // 맵 변경 (M키)
+            if (e.key === 'm' || e.key === 'M') {
+                changeMap();
+            }
+
+            // 플레이어2 조작 (멀티플레이어)
+            if (gameState.gameMode === 'multiplayer') {
+                if (e.code === 'Enter' && !gameState.reloading && player2.daggerCount > 0) {
+                    throwDaggerPlayer2();
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+            player2Keys[e.code] = false;
+        });
+
+        // 맵 변경 함수
+        function changeMap() {
+            gameState.map = (gameState.map % 5) + 1;
+            enemies.length = 0;
+            daggers.length = 0;
+            damageTexts.length = 0;
+            enemySpawnTimer = 0;
+            shouldSpawnEnemy = true;
+            updateUI();
+        }
+
+        // 플레이어 이동 업데이트
+        function updatePlayerMovement() {
+            // 플레이어1 이동
+            if (keys['KeyA'] && player.x > 0) {
+                player.velocityX = -player.speed;
+            } else if (keys['KeyD'] && player.x < canvas.width - player.width) {
+                player.velocityX = player.speed;
+            } else {
+                player.velocityX = 0;
+            }
+
+            // 점프
+            if (keys['KeyW'] && player.onGround && player.canJump) {
+                player.velocityY = -player.jumpPower;
+                player.onGround = false;
+                player.canJump = false;
+            }
+
+            // 중력 적용
+            player.velocityY += 0.8;
+            player.y += player.velocityY;
+
+            // 바닥 충돌 체크
+            if (player.y > 300) {
+                player.y = 300;
+                player.velocityY = 0;
+                player.onGround = true;
+                player.canJump = true;
+            }
+
+            // 플레이어2 이동 (멀티플레이어)
+            if (gameState.gameMode === 'multiplayer') {
+                if (keys['ArrowLeft'] && player2.x > 0) {
+                    player2.velocityX = -player2.speed;
+                } else if (keys['ArrowRight'] && player2.x < canvas.width - player2.width) {
+                    player2.velocityX = player2.speed;
+                } else {
+                    player2.velocityX = 0;
+                }
+
+                if (keys['ArrowUp'] && player2.onGround && player2.canJump) {
+                    player2.velocityY = -player2.jumpPower;
+                    player2.onGround = false;
+                    player2.canJump = false;
+                }
+
+                player2.velocityY += 0.8;
+                player2.y += player2.velocityY;
+
+                if (player2.y > 300) {
+                    player2.y = 300;
+                    player2.velocityY = 0;
+                    player2.onGround = true;
+                    player2.canJump = true;
+                }
+            }
+        }
+
+        // 단검 발사 함수 (플레이어1)
+        function throwDagger() {
+            const daggerType = daggerTypes[currentDaggerType];
+            
+            let targetX = 600;
+            let targetY = 300 + 30;
+            
+            if (enemies.length > 0) {
+                const nearestEnemy = enemies[0];
+                targetX = nearestEnemy.x + nearestEnemy.width / 2;
+                targetY = nearestEnemy.y + nearestEnemy.height / 2;
+            }
+            
+            const angle = Math.atan2(targetY - (player.y + player.height / 2), targetX - (player.x + player.width / 2));
+            
+            daggers.push({
+                x: player.x + player.width / 2,
+                y: player.y + player.height / 2,
+                vx: Math.cos(angle) * daggerType.speed,
+                vy: Math.sin(angle) * daggerType.speed,
+                damage: daggerType.damage * player.attackPower,
+                color: daggerType.color,
+                type: currentDaggerType,
+                width: currentDaggerType === 'normal' ? 55 : 45,
+                height: currentDaggerType === 'normal' ? 18 : 15,
+                playerId: 1
+            });
+            
+            gameState.daggerCount--;
+            gameState.statistics.totalShots++;
+            updateUI();
+            
+            if (gameState.daggerCount <= 0) {
+                startReload();
+            }
+        }
+
+        // 단검 발사 함수 (플레이어2)
+        function throwDaggerPlayer2() {
+            const daggerType = daggerTypes[currentDaggerType];
+            
+            let targetX = 600;
+            let targetY = 300 + 30;
+            
+            if (enemies.length > 0) {
+                const nearestEnemy = enemies[0];
+                targetX = nearestEnemy.x + nearestEnemy.width / 2;
+                targetY = nearestEnemy.y + nearestEnemy.height / 2;
+            }
+            
+            const angle = Math.atan2(targetY - (player2.y + player2.height / 2), targetX - (player2.x + player2.width / 2));
+            
+            daggers.push({
+                x: player2.x + player2.width / 2,
+                y: player2.y + player2.height / 2,
+                vx: Math.cos(angle) * daggerType.speed,
+                vy: Math.sin(angle) * daggerType.speed,
+                damage: daggerType.damage,
+                color: daggerType.color,
+                type: currentDaggerType,
+                width: currentDaggerType === 'normal' ? 55 : 45,
+                height: currentDaggerType === 'normal' ? 18 : 15,
+                playerId: 2
+            });
+            
+            player2.daggerCount--;
+            updateUI();
+        }
+
+        // 레벨업 시스템
+        function addExperience(exp) {
+            gameState.experience += exp;
+            
+            if (gameState.experience >= gameState.nextLevelExp) {
+                levelUp();
+            }
+            
+            updateUI();
+        }
+
+        function levelUp() {
+            gameState.level++;
+            gameState.skillPoints += 2;
+            gameState.experience -= gameState.nextLevelExp;
+            gameState.nextLevelExp = Math.floor(gameState.nextLevelExp * 1.2);
+            
+            // 능력치 자동 향상
+            player.attackPower += 0.1;
+            player.defense += 0.05;
+            gameState.maxHealth += 10;
+            gameState.health = gameState.maxHealth;
+            
+            // 성취 체크
+            if (gameState.level >= 10 && !gameState.achievements.level10) {
+                gameState.achievements.level10 = true;
+                alert("🎉 성취 달성: 레벨 10!");
+            }
+            
+            updateUI();
+        }
+
+        // 아이템 사용 함수들
+        function useHealthPotion() {
+            if (items.healthPotions > 0 && gameState.health < gameState.maxHealth) {
+                gameState.health = Math.min(gameState.maxHealth, gameState.health + 50);
+                items.healthPotions--;
+                updateUI();
+            }
+        }
+
+        function useDaggerUpgrade() {
+            if (items.daggerUpgrades > 0) {
+                const currentType = daggerTypes[currentDaggerType];
+                currentType.damage += 2;
+                currentType.level++;
+                items.daggerUpgrades--;
+                updateUI();
+            }
+        }
+
+        // 멀티플레이어 토글
+        function toggleMultiplayer() {
+            if (gameState.gameMode === 'single') {
+                gameState.gameMode = 'multiplayer';
+                document.getElementById('gameMode').textContent = '멀티플레이어';
+            } else {
+                gameState.gameMode = 'single';
+                document.getElementById('gameMode').textContent = '싱글플레이어';
+            }
+            updateUI();
+        }
+
+        // 재장전 시작
+        function startReload() {
+            gameState.reloading = true;
+            gameState.reloadTimer = 180;
+        }
+
+        // 재장전 업데이트
+        function updateReload() {
+            if (gameState.reloading) {
+                gameState.reloadTimer--;
+                if (gameState.reloadTimer <= 0) {
+                    gameState.daggerCount = 20;
+                    if (gameState.gameMode === 'multiplayer') {
+                        player2.daggerCount = 20;
+                    }
+                    gameState.reloading = false;
+                    updateUI();
+                }
+            }
+        }
+
+        // 맵별 적 타입 설정 (확장)
+        const mapEnemies = {
+            1: { name: "새", health: 20, speed: 2, color: '#ff6666', size: 35, type: 'bird', weakness: 'lightning', resistance: 'ice', attackRange: 150, attackCooldown: 120 },
+            2: { name: "슬라임", health: 25, speed: 1.5, color: '#32cd32', size: 38, type: 'slime', weakness: 'poison', resistance: 'lightning', attackRange: 120, attackCooldown: 90 },
+            3: { name: "고블린", health: 30, speed: 1, color: '#ff0000', size: 40, type: 'goblin', weakness: 'fire', resistance: 'poison', attackRange: 180, attackCooldown: 60 },
+            4: { name: "골렘", health: 60, speed: 0.5, color: '#8b4513', size: 50, type: 'golem', weakness: 'ice', resistance: 'fire', attackRange: 200, attackCooldown: 180 },
+            5: { name: "드래곤", health: 80, speed: 0.8, color: '#cc0000', size: 55, type: 'dragon', weakness: 'fire', resistance: 'poison', attackRange: 250, attackCooldown: 120, isBoss: true }
+        };
+
+        // 맵별 배경색 설정
+        const mapBackgrounds = {
+            1: '#90EE90',
+            2: '#87CEEB',
+            3: '#8B0000',
+            4: '#F0F8FF',
+            5: '#2F2F2F'
+        };
+
+        // 적 생성 (확장)
+        function createEnemy() {
+            const currentMap = gameState.map;
+            const enemyType = mapEnemies[currentMap];
+            
+            enemies.push({
+                x: 600,
+                y: 300,
+                health: enemyType.health,
+                maxHealth: enemyType.health,
+                speed: 0,
+                color: enemyType.color,
+                width: enemyType.size,
+                height: enemyType.size,
+                name: enemyType.name,
+                type: enemyType.type,
+                weakness: enemyType.weakness,
+                resistance: enemyType.resistance,
+                isSlowed: false,
+                slowTimer: 0,
+                attackRange: enemyType.attackRange,
+                attackCooldown: enemyType.attackCooldown,
+                attackTimer: 0,
+                isBoss: enemyType.isBoss || false
+            });
+        }
+
+        // 적 공격 시스템
+        function enemyAttack() {
+            enemies.forEach(enemy => {
+                if (enemy.attackTimer <= 0) {
+                    const distanceToPlayer = Math.abs(enemy.x - player.x);
+                    const distanceToPlayer2 = gameState.gameMode === 'multiplayer' ? Math.abs(enemy.x - player2.x) : Infinity;
+                    
+                    if (distanceToPlayer <= enemy.attackRange) {
+                        // 플레이어1 공격
+                        const damage = Math.max(1, Math.floor(10 / player.defense));
+                        gameState.health -= damage;
+                        showDamageText(player.x + player.width/2, player.y, damage, '#ff0000');
+                        
+                        if (gameState.health <= 0) {
+                            gameOver();
+                        }
+                        
+                        enemy.attackTimer = enemy.attackCooldown;
+                    } else if (gameState.gameMode === 'multiplayer' && distanceToPlayer2 <= enemy.attackRange) {
+                        // 플레이어2 공격
+                        const damage = Math.max(1, Math.floor(10 / player2.defense));
+                        player2.health -= damage;
+                        showDamageText(player2.x + player2.width/2, player2.y, damage, '#ff0000');
+                        
+                        if (player2.health <= 0) {
+                            gameOver();
+                        }
+                        
+                        enemy.attackTimer = enemy.attackCooldown;
+                    }
+                } else {
+                    enemy.attackTimer--;
+                }
+            });
+        }
+
+        // 게임 오버
+        function gameOver() {
+            gameState.gameOver = true;
+            gameState.statistics.bestScore = Math.max(gameState.statistics.bestScore, gameState.score);
+            alert(`게임 오버! 최종 점수: ${gameState.score}`);
+        }
+
+        // 적 생성 타이머 (이미 전역에서 선언됨)
+
+        // 데미지 계산 함수 (확장)
+        function calculateDamage(daggerType, enemy) {
+            let damage = daggerTypes[daggerType].damage;
+            
+            if (enemy.weakness === daggerType) {
+                damage *= 2;
+                showDamageText(enemy.x + enemy.width/2, enemy.y, damage, '#ff0000');
+                
+                if (daggerType === 'fire') {
+                    enemy.isBurning = true;
+                    enemy.burnTimer = 120;
+                } else if (daggerType === 'ice') {
+                    enemy.isSlowed = true;
+                    enemy.slowTimer = 120;
+                } else if (daggerType === 'poison') {
+                    enemy.isPoisoned = true;
+                    enemy.poisonTimer = 180;
+                } else if (daggerType === 'lightning') {
+                    enemy.isStunned = true;
+                    enemy.stunTimer = 60;
+                }
+            }
+            else if (enemy.resistance === daggerType) {
+                damage = Math.max(1, damage - 2);
+                showDamageText(enemy.x + enemy.width/2, enemy.y, damage, '#888888');
+            }
+            else {
+                showDamageText(enemy.x + enemy.width/2, enemy.y, damage, '#ffffff');
+            }
+            
+            return damage;
+        }
+
+        // 데미지 텍스트 표시
+        function showDamageText(x, y, damage, color) {
+            damageTexts.push({
+                x: x,
+                y: y,
+                text: damage.toString(),
+                color: color,
+                timer: 60,
+                vy: -2,
+                scale: 1.2
+            });
+        }
+
+        // 충돌 감지 (확장)
+        function checkCollisions() {
+            daggers.forEach((dagger, daggerIndex) => {
+                enemies.forEach((enemy, enemyIndex) => {
+                    const daggerCenterX = dagger.x + dagger.width / 2;
+                    const daggerCenterY = dagger.y + dagger.height / 2;
+                    const enemyCenterX = enemy.x + enemy.width / 2;
+                    const enemyCenterY = enemy.y + enemy.height / 2;
+                    
+                    const distance = Math.sqrt(
+                        Math.pow(daggerCenterX - enemyCenterX, 2) + 
+                        Math.pow(daggerCenterY - enemyCenterY, 2)
+                    );
+                    
+                    if (distance < (enemy.width + enemy.height) / 2) {
+                        const damage = calculateDamage(dagger.type, enemy);
+                        enemy.health -= damage;
+                        gameState.statistics.totalDamage += damage;
+                        
+                        if (dagger.type === 'ice') {
+                            enemy.isSlowed = true;
+                            enemy.slowTimer = 120;
+                        }
+                        
+                        daggers.splice(daggerIndex, 1);
+                        
+                        if (enemy.health <= 0) {
+                            enemies.splice(enemyIndex, 1);
+                            gameState.score += 10;
+                            gameState.enemiesKilled++;
+                            
+                            // 경험치 획득
+                            const expGain = enemy.isBoss ? 50 : 10;
+                            addExperience(expGain);
+                            
+                            // 성취 체크
+                            if (gameState.enemiesKilled === 1 && !gameState.achievements.firstKill) {
+                                gameState.achievements.firstKill = true;
+                                alert("🎉 성취 달성: 첫 번째 처치!");
+                            }
+                            
+                            if (gameState.score >= 1000 && !gameState.achievements.score1000) {
+                                gameState.achievements.score1000 = true;
+                                alert("🎉 성취 달성: 1000점 달성!");
+                            }
+                            
+                            if (enemy.isBoss && !gameState.achievements.bossKiller) {
+                                gameState.achievements.bossKiller = true;
+                                alert("🎉 성취 달성: 보스 처치!");
+                            }
+                            
+                            shouldSpawnEnemy = false;
+                            enemySpawnTimer = 0;
+                            updateUI();
+                            return;
+                        }
+                    }
+                });
+            });
+        }
+
+        // 이미지 로드
+        const playerImage = new Image();
+        playerImage.src = 'c1.png';
+        
+        const birdImage = new Image();
+        birdImage.src = 'c2.png';
+        
+        const poisonDaggerImage = new Image();
+        poisonDaggerImage.src = 'w.2.png';
+        
+        const fireDaggerImage = new Image();
+        fireDaggerImage.src = 'w.3.png';
+        
+        const iceDaggerImage = new Image();
+        iceDaggerImage.src = 'w.8.png';
+        
+        const lightningDaggerImage = new Image();
+        lightningDaggerImage.src = 'w.9.png';
+        
+        const normalDaggerImage = new Image();
+        normalDaggerImage.src = 'w.13.png';
+
+        // 그리기 함수들 (확장)
+        function drawPlayer() {
+            if (playerImage.complete) {
+                ctx.drawImage(playerImage, player.x, player.y, player.width, player.height);
+            } else {
+                ctx.fillStyle = player.color;
+                ctx.fillRect(player.x, player.y, player.width, player.height);
+            }
+            
+            ctx.fillStyle = '#ff6b35';
+            ctx.font = '18px Arial';
+            ctx.fillText(`단검: ${gameState.daggerCount}`, player.x - 25, player.y - 15);
+            
+            const currentType = daggerTypes[currentDaggerType];
+            ctx.fillStyle = currentType.color;
+            ctx.fillText(`${currentType.icon} ${currentType.name}`, player.x - 35, player.y - 40);
+        }
+
+        function drawPlayer2() {
+            if (gameState.gameMode === 'multiplayer') {
+                ctx.fillStyle = player2.color;
+                ctx.fillRect(player2.x, player2.y, player2.width, player2.height);
+                
+                ctx.fillStyle = '#ff6b35';
+                ctx.font = '18px Arial';
+                ctx.fillText(`단검: ${player2.daggerCount}`, player2.x - 25, player2.y - 15);
+            }
+        }
+
+        function drawDaggers() {
+            daggers.forEach(dagger => {
+                if (dagger.type === 'normal' && normalDaggerImage.complete) {
+                    ctx.shadowColor = '#000000';
+                    ctx.shadowBlur = 5;
+                    ctx.drawImage(normalDaggerImage, dagger.x, dagger.y, dagger.width, dagger.height);
+                    ctx.shadowBlur = 0;
+                    
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(dagger.x - 1, dagger.y - 1, dagger.width + 2, dagger.height + 2);
+                }
+                else if (dagger.type === 'poison' && poisonDaggerImage.complete) {
+                    ctx.drawImage(poisonDaggerImage, dagger.x, dagger.y, dagger.width, dagger.height);
+                }
+                else if (dagger.type === 'fire' && fireDaggerImage.complete) {
+                    ctx.drawImage(fireDaggerImage, dagger.x, dagger.y, dagger.width, dagger.height);
+                }
+                else if (dagger.type === 'ice' && iceDaggerImage.complete) {
+                    ctx.drawImage(iceDaggerImage, dagger.x, dagger.y, dagger.width, dagger.height);
+                }
+                else if (dagger.type === 'lightning' && lightningDaggerImage.complete) {
+                    ctx.drawImage(lightningDaggerImage, dagger.x, dagger.y, dagger.width, dagger.height);
+                } else {
+                    ctx.fillStyle = dagger.color;
+                    ctx.fillRect(dagger.x, dagger.y, dagger.width, dagger.height);
+                }
+            });
+        }
+
+        function drawEnemies() {
+            enemies.forEach(enemy => {
+                if (enemy.type === 'bird' && birdImage.complete) {
+                    ctx.drawImage(birdImage, enemy.x, enemy.y, enemy.width, enemy.height);
+                } else {
+                    let enemyColor = enemy.color;
+                    
+                    if (enemy.isBurning) {
+                        enemyColor = '#ff6600';
+                    } else if (enemy.isPoisoned) {
+                        enemyColor = '#32cd32';
+                    } else if (enemy.isStunned) {
+                        enemyColor = '#ffff00';
+                    } else if (enemy.isSlowed) {
+                        enemyColor = '#87ceeb';
+                    }
+                    
+                    ctx.fillStyle = enemyColor;
+                    ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
+                }
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '14px Arial';
+                ctx.fillText(enemy.name, enemy.x, enemy.y - 25);
+                
+                const healthBarWidth = enemy.width;
+                const healthBarHeight = 7;
+                const healthPercentage = enemy.health / enemy.maxHealth;
+                
+                ctx.fillStyle = '#ff0000';
+                ctx.fillRect(enemy.x, enemy.y - 15, healthBarWidth, healthBarHeight);
+                ctx.fillStyle = '#00ff00';
+                ctx.fillRect(enemy.x, enemy.y - 15, healthBarWidth * healthPercentage, healthBarHeight);
+                
+                const weaknessIcon = {
+                    'fire': '🔥',
+                    'ice': '❄️',
+                    'poison': '☠️',
+                    'lightning': '⚡'
+                };
+                ctx.fillStyle = '#ffff00';
+                ctx.font = '14px Arial';
+                ctx.fillText(`약점: ${weaknessIcon[enemy.weakness]}`, enemy.x, enemy.y - 50);
+                
+                let statusText = '';
+                if (enemy.isBurning) statusText += '🔥';
+                if (enemy.isPoisoned) statusText += '☠️';
+                if (enemy.isStunned) statusText += '⚡';
+                if (enemy.isSlowed) statusText += '❄️';
+                
+                if (statusText) {
+                    ctx.fillStyle = '#ff0000';
+                    ctx.font = '16px Arial';
+                    ctx.fillText(statusText, enemy.x + enemy.width/2 - 10, enemy.y - 70);
+                }
+
+                // 보스 표시
+                if (enemy.isBoss) {
+                    ctx.fillStyle = '#ff0000';
+                    ctx.font = '20px Arial';
+                    ctx.fillText('👑 BOSS', enemy.x + enemy.width/2 - 30, enemy.y - 90);
+                }
+            });
+        }
+
+        function drawUI() {
+            if (gameState.reloading) {
+                ctx.fillStyle = '#ff6b35';
+                ctx.font = '20px Arial';
+                ctx.fillText(`재장전 중... ${Math.ceil(gameState.reloadTimer / 60)}초`, 10, 30);
+            }
+            
+            damageTexts.forEach((text, index) => {
+                text.y += text.vy;
+                text.timer--;
+                
+                const alpha = text.timer / 60;
+                ctx.globalAlpha = alpha;
+                
+                ctx.fillStyle = '#000000';
+                ctx.font = `${Math.floor(16 * text.scale)}px Arial`;
+                ctx.fillText(text.text, text.x + 1, text.y + 1);
+                
+                ctx.fillStyle = text.color;
+                ctx.fillText(text.text, text.x, text.y);
+                
+                ctx.globalAlpha = 1;
+                
+                if (text.timer <= 0) {
+                    damageTexts.splice(index, 1);
+                }
+            });
+
+            // 아이템 표시
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '14px Arial';
+            ctx.fillText(`체력 포션: ${items.healthPotions}`, 10, canvas.height - 60);
+            ctx.fillText(`단검 강화: ${items.daggerUpgrades}`, 10, canvas.height - 40);
+        }
+
+        // 업데이트 함수들 (확장)
+        function updateDaggers() {
+            daggers.forEach((dagger, index) => {
+                dagger.x += dagger.vx;
+                dagger.y += dagger.vy;
+                
+                if (dagger.x < 0 || dagger.x > canvas.width || 
+                    dagger.y < 0 || dagger.y > canvas.height) {
+                    daggers.splice(index, 1);
+                }
+            });
+        }
+
+        function updateEnemies() {
+            enemies.forEach(enemy => {
+                if (enemy.isSlowed) {
+                    enemy.slowTimer--;
+                    if (enemy.slowTimer <= 0) {
+                        enemy.isSlowed = false;
+                    }
+                }
+                
+                if (enemy.isBurning) {
+                    enemy.burnTimer--;
+                    if (enemy.burnTimer % 30 === 0) {
+                        enemy.health -= 1;
+                        showDamageText(enemy.x + enemy.width/2, enemy.y, 1, '#ff6600');
+                    }
+                    if (enemy.burnTimer <= 0) {
+                        enemy.isBurning = false;
+                    }
+                }
+                
+                if (enemy.isPoisoned) {
+                    enemy.poisonTimer--;
+                    if (enemy.poisonTimer % 60 === 0) {
+                        enemy.health -= 1;
+                        showDamageText(enemy.x + enemy.width/2, enemy.y, 1, '#32cd32');
+                    }
+                    if (enemy.poisonTimer <= 0) {
+                        enemy.isPoisoned = false;
+                    }
+                }
+                
+                if (enemy.isStunned) {
+                    enemy.stunTimer--;
+                    if (enemy.stunTimer <= 0) {
+                        enemy.isStunned = false;
+                    }
+                }
+            });
+        }
+
+        function updateUI() {
+            document.getElementById('health').textContent = gameState.health;
+            document.getElementById('maxHealth').textContent = gameState.maxHealth;
+            document.getElementById('daggerCount').textContent = gameState.daggerCount;
+            document.getElementById('score').textContent = gameState.score;
+            document.getElementById('time').textContent = gameState.time;
+            document.getElementById('map').textContent = gameState.map;
+            document.getElementById('stage').textContent = gameState.stage;
+            document.getElementById('enemiesKilled').textContent = gameState.enemiesKilled;
+            document.getElementById('level').textContent = gameState.level;
+            document.getElementById('experience').textContent = gameState.experience;
+            document.getElementById('nextLevel').textContent = gameState.nextLevelExp;
+            document.getElementById('skillPoints').textContent = gameState.skillPoints;
+            document.getElementById('player2Health').textContent = player2.health;
+            document.getElementById('gameMode').textContent = gameState.gameMode === 'multiplayer' ? '멀티플레이어' : '싱글플레이어';
+        }
+
+        // 게임 루프 (확장)
+        function gameLoop() {
+            if (gameState.gameOver) {
+                ctx.fillStyle = '#ff0000';
+                ctx.font = '48px Arial';
+                ctx.fillText('GAME OVER', 250, 200);
+                ctx.font = '24px Arial';
+                ctx.fillText(`최종 점수: ${gameState.score}`, 300, 250);
+                return;
+            }
+
+            const currentMap = gameState.map;
+            ctx.fillStyle = mapBackgrounds[currentMap];
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            updatePlayerMovement();
+            updateDaggers();
+            updateEnemies();
+            updateReload();
+            enemyAttack();
+            checkCollisions();
+            
+            if (shouldSpawnEnemy && enemies.length === 0) {
+                enemySpawnTimer++;
+                if (enemySpawnTimer >= enemySpawnDelay) {
+                    createEnemy();
+                    enemySpawnTimer = 0;
+                }
+            } else if (!shouldSpawnEnemy) {
+                enemySpawnTimer++;
+                if (enemySpawnTimer >= enemySpawnDelay) {
+                    createEnemy();
+                    enemySpawnTimer = 0;
+                    shouldSpawnEnemy = true;
+                }
+            }
+            
+            drawPlayer();
+            drawPlayer2();
+            drawDaggers();
+            drawEnemies();
+            drawUI();
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 게임 시작
+        gameLoop();
+        updateUI();
+        
+        console.log("🗿 골렘의 고급 RPG 단검 게임이 준비되었습니다!");
+    </script>
+</body>
+</html> 

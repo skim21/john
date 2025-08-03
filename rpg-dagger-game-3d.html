@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>3D RPG 단검 게임 - 골렘의 모험</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { 
+            margin: 0; 
+            background: #000;
+            font-family: 'Courier New', monospace;
+            color: #fff;
+            overflow: hidden;
+        }
+        #gameContainer {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 100;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 2px solid #ff6b35;
+        }
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 100;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 2px solid #4CAF50;
+        }
+        #daggerButtons {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 100;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 2px solid #ff6b35;
+        }
+        .dagger-button {
+            background: #333;
+            color: #fff;
+            border: 2px solid #ff6b35;
+            padding: 8px 12px;
+            margin: 5px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: block;
+            width: 100px;
+            text-align: center;
+        }
+        .dagger-button:hover {
+            background: #ff6b35;
+            transform: scale(1.1);
+        }
+        .dagger-button.active {
+            background: #ff6b35;
+            color: #000;
+        }
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            padding: 30px;
+            border-radius: 15px;
+            border: 3px solid #ff0000;
+            text-align: center;
+            display: none;
+            z-index: 200;
+        }
+        #gameOver button {
+            background: #ff6b35;
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 10px;
+        }
+        #gameOver button:hover {
+            background: #ff4500;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <div id="ui">
+            <div>⚔️ 체력: <span id="health">100</span>/<span id="maxHealth">100</span></div>
+            <div>🗡️ 단검: <span id="daggerCount">20</span></div>
+            <div>🏆 점수: <span id="score">0</span></div>
+            <div>⭐ 레벨: <span id="level">1</span></div>
+            <div>💎 경험치: <span id="experience">0</span>/<span id="nextLevel">100</span></div>
+            <div>🎯 처치: <span id="enemiesKilled">0</span></div>
+        </div>
+        
+        <div id="controls">
+            <div>🎮 조작법:</div>
+            <div>WASD - 이동 | 스페이스바 - 단검 발사</div>
+            <div>1-5키 - 단검 타입 | R키 - 재장전</div>
+            <div>Q키 - 점프 | M키 - 맵 변경</div>
+        </div>
+        
+        <div id="daggerButtons">
+            <button class="dagger-button active" data-type="normal">🗡️ 일반</button>
+            <button class="dagger-button" data-type="fire">🔥 화염</button>
+            <button class="dagger-button" data-type="ice">❄️ 얼음</button>
+            <button class="dagger-button" data-type="poison">☠️ 독</button>
+            <button class="dagger-button" data-type="lightning">⚡ 번개</button>
+        </div>
+        
+        <div id="gameOver">
+            <h2>💀 게임 오버!</h2>
+            <p>최종 점수: <span id="finalScore">0</span></p>
+            <button onclick="restartGame()">🔄 다시 시작</button>
+        </div>
+    </div>
+
+    <script>
+        console.log("🗿 골렘의 3D RPG 단검 게임이 시작되었습니다!");
+        
+        // Three.js 설정
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.getElementById('gameContainer').appendChild(renderer.domElement);
+        
+        // 조명 설정
+        const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+        scene.add(ambientLight);
+        
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(10, 10, 5);
+        directionalLight.castShadow = true;
+        directionalLight.shadow.mapSize.width = 2048;
+        directionalLight.shadow.mapSize.height = 2048;
+        scene.add(directionalLight);
+        
+        // 게임 상태
+        let gameState = {
+            score: 0,
+            health: 100,
+            maxHealth: 100,
+            daggerCount: 20,
+            level: 1,
+            experience: 0,
+            nextLevelExp: 100,
+            enemiesKilled: 0,
+            gameOver: false,
+            reloading: false,
+            reloadTimer: 0,
+            currentMap: 1
+        };
+        
+        // 플레이어 설정
+        const player = {
+            mesh: null,
+            x: 0,
+            y: 1,
+            z: 0,
+            velocityX: 0,
+            velocityY: 0,
+            velocityZ: 0,
+            speed: 0.15,
+            jumpPower: 0.3,
+            onGround: true,
+            canJump: true,
+            attackPower: 1,
+            defense: 1
+        };
+        
+        // 단검 타입
+        const daggerTypes = {
+            normal: { name: "일반", damage: 10, speed: 0.8, color: 0xcccccc, size: 0.1 },
+            fire: { name: "화염", damage: 8, speed: 0.7, color: 0xff4500, size: 0.12 },
+            ice: { name: "얼음", damage: 6, speed: 0.6, color: 0x87ceeb, size: 0.11 },
+            poison: { name: "독", damage: 5, speed: 0.9, color: 0x32cd32, size: 0.09 },
+            lightning: { name: "번개", damage: 12, speed: 1.0, color: 0xffff00, size: 0.13 }
+        };
+        
+        let currentDaggerType = 'normal';
+        let daggers = [];
+        let enemies = [];
+        let particles = [];
+        let keys = {};
+        
+        // 이미지 로드
+        const playerTexture = new THREE.TextureLoader().load('c1.png');
+        const enemyTexture = new THREE.TextureLoader().load('c2.png');
+        
+        // 바닥 생성
+        const groundGeometry = new THREE.PlaneGeometry(50, 50);
+        const groundMaterial = new THREE.MeshLambertMaterial({ color: 0x90EE90 });
+        const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+        
+        // 플레이어 생성 (이미지 텍스처 적용)
+        const playerGeometry = new THREE.PlaneGeometry(1, 1);
+        const playerMaterial = new THREE.MeshBasicMaterial({ 
+            map: playerTexture,
+            transparent: true,
+            side: THREE.DoubleSide
+        });
+        player.mesh = new THREE.Mesh(playerGeometry, playerMaterial);
+        player.mesh.position.set(player.x, player.y, player.z);
+        player.mesh.castShadow = true;
+        scene.add(player.mesh);
+        
+        // 카메라 위치 설정 (개선된 시점)
+        camera.position.set(0, 12, 15);
+        camera.lookAt(player.mesh.position);
+        
+        // 맵별 배경색 설정
+        const mapColors = {
+            1: 0x90EE90, // 초원
+            2: 0x87CEEB, // 바다
+            3: 0x8B0000, // 지옥
+            4: 0xF0F8FF, // 천국
+            5: 0x2F2F2F  // 보스전
+        };
+        
+        // 맵별 적 타입
+        const mapEnemies = {
+            1: { name: "새", health: 20, speed: 0.05, color: 0xff6666, size: 0.8, type: 'bird' },
+            2: { name: "슬라임", health: 25, speed: 0.03, color: 0x32cd32, size: 0.8, type: 'slime' },
+            3: { name: "고블린", health: 30, speed: 0.04, color: 0xff0000, size: 0.8, type: 'goblin' },
+            4: { name: "골렘", health: 60, speed: 0.02, color: 0x8b4513, size: 1.0, type: 'golem' },
+            5: { name: "드래곤", health: 100, speed: 0.06, color: 0xcc0000, size: 1.2, type: 'dragon' }
+        };
+        
+        // 적 생성 함수 (이미지 텍스처 적용)
+        function createEnemy() {
+            const currentMap = gameState.currentMap;
+            const enemyType = mapEnemies[currentMap];
+            
+            // 적을 평면으로 생성하여 이미지 표시
+            const enemyGeometry = new THREE.PlaneGeometry(enemyType.size, enemyType.size);
+            const enemyMaterial = new THREE.MeshBasicMaterial({ 
+                map: enemyTexture,
+                transparent: true,
+                side: THREE.DoubleSide
+            });
+            const enemyMesh = new THREE.Mesh(enemyGeometry, enemyMaterial);
+            
+            // 플레이어로부터 안전한 거리에 랜덤 위치 생성
+            const angle = Math.random() * Math.PI * 2;
+            const distance = 20 + Math.random() * 10;
+            const x = Math.cos(angle) * distance;
+            const z = Math.sin(angle) * distance;
+            
+            enemyMesh.position.set(x, enemyType.size/2, z);
+            enemyMesh.castShadow = true;
+            scene.add(enemyMesh);
+            
+            enemies.push({
+                mesh: enemyMesh,
+                health: enemyType.health,
+                maxHealth: enemyType.health,
+                speed: enemyType.speed,
+                name: enemyType.name,
+                type: enemyType.type,
+                size: enemyType.size
+            });
+        }
+        
+        // 단검 발사 함수 (개선된 조준)
+        function throwDagger() {
+            if (gameState.daggerCount <= 0 || gameState.reloading) return;
+            
+            const daggerType = daggerTypes[currentDaggerType];
+            const daggerGeometry = new THREE.ConeGeometry(daggerType.size, daggerType.size * 2, 8);
+            const daggerMaterial = new THREE.MeshLambertMaterial({ color: daggerType.color });
+            const daggerMesh = new THREE.Mesh(daggerGeometry, daggerMaterial);
+            
+            // 플레이어 위치에서 발사
+            daggerMesh.position.copy(player.mesh.position);
+            daggerMesh.position.y += 0.5;
+            
+            // 가장 가까운 적을 찾아서 조준
+            let targetX = player.x + 10;
+            let targetZ = player.z;
+            let nearestDistance = Infinity;
+            
+            enemies.forEach(enemy => {
+                const distance = Math.sqrt(
+                    Math.pow(enemy.mesh.position.x - player.x, 2) + 
+                    Math.pow(enemy.mesh.position.z - player.z, 2)
+                );
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    targetX = enemy.mesh.position.x;
+                    targetZ = enemy.mesh.position.z;
+                }
+            });
+            
+            const angle = Math.atan2(targetZ - player.z, targetX - player.x);
+            const velocityX = Math.cos(angle) * daggerType.speed;
+            const velocityZ = Math.sin(angle) * daggerType.speed;
+            
+            daggerMesh.rotation.y = angle;
+            
+            scene.add(daggerMesh);
+            
+            daggers.push({
+                mesh: daggerMesh,
+                velocityX: velocityX,
+                velocityZ: velocityZ,
+                damage: daggerType.damage,
+                type: currentDaggerType
+            });
+            
+            gameState.daggerCount--;
+            updateUI();
+            
+            // 파티클 효과
+            createParticles(player.mesh.position.x, player.mesh.position.y + 0.5, player.mesh.position.z, daggerType.color);
+            
+            if (gameState.daggerCount <= 0) {
+                startReload();
+            }
+        }
+        
+        // 파티클 생성 (개선된 효과)
+        function createParticles(x, y, z, color) {
+            for (let i = 0; i < 15; i++) {
+                const particleGeometry = new THREE.SphereGeometry(0.02, 4, 4);
+                const particleMaterial = new THREE.MeshBasicMaterial({ color: color });
+                const particle = new THREE.Mesh(particleGeometry, particleMaterial);
+                
+                particle.position.set(x, y, z);
+                particle.velocityX = (Math.random() - 0.5) * 0.15;
+                particle.velocityY = Math.random() * 0.15;
+                particle.velocityZ = (Math.random() - 0.5) * 0.15;
+                particle.life = 90;
+                
+                scene.add(particle);
+                particles.push(particle);
+            }
+        }
+        
+        // 충돌 감지 (개선된 정확도 - 평면 기반)
+        function checkCollisions() {
+            daggers.forEach((dagger, daggerIndex) => {
+                enemies.forEach((enemy, enemyIndex) => {
+                    // 평면 기반 충돌 감지
+                    const daggerPos = dagger.mesh.position;
+                    const enemyPos = enemy.mesh.position;
+                    
+                    // 적의 크기를 고려한 충돌 범위
+                    const enemyRadius = enemy.size / 2;
+                    const daggerRadius = dagger.mesh.geometry.parameters.radius;
+                    
+                    const distance = Math.sqrt(
+                        Math.pow(daggerPos.x - enemyPos.x, 2) + 
+                        Math.pow(daggerPos.z - enemyPos.z, 2)
+                    );
+                    
+                    if (distance < enemyRadius + daggerRadius) {
+                        // 데미지 적용
+                        enemy.health -= dagger.damage;
+                        
+                        // 파티클 효과
+                        createParticles(enemy.mesh.position.x, enemy.mesh.position.y, enemy.mesh.position.z, 0xff0000);
+                        
+                        // 단검 제거
+                        scene.remove(dagger.mesh);
+                        daggers.splice(daggerIndex, 1);
+                        
+                        if (enemy.health <= 0) {
+                            // 적 제거
+                            scene.remove(enemy.mesh);
+                            enemies.splice(enemyIndex, 1);
+                            
+                            // 점수 및 경험치 획득
+                            gameState.score += 10;
+                            gameState.enemiesKilled++;
+                            gameState.experience += 5;
+                            
+                            // 레벨업 체크
+                            if (gameState.experience >= gameState.nextLevelExp) {
+                                levelUp();
+                            }
+                            
+                            updateUI();
+                        }
+                    }
+                });
+            });
+        }
+        
+        // 레벨업
+        function levelUp() {
+            gameState.level++;
+            gameState.experience -= gameState.nextLevelExp;
+            gameState.nextLevelExp = Math.floor(gameState.nextLevelExp * 1.2);
+            gameState.maxHealth += 10;
+            gameState.health = gameState.maxHealth;
+            player.attackPower += 0.2;
+            
+            // 레벨업 파티클 효과
+            createParticles(player.mesh.position.x, player.mesh.position.y, player.mesh.position.z, 0xffff00);
+        }
+        
+        // 재장전
+        function startReload() {
+            gameState.reloading = true;
+            gameState.reloadTimer = 180;
+        }
+        
+        // UI 업데이트
+        function updateUI() {
+            document.getElementById('health').textContent = gameState.health;
+            document.getElementById('maxHealth').textContent = gameState.maxHealth;
+            document.getElementById('daggerCount').textContent = gameState.daggerCount;
+            document.getElementById('score').textContent = gameState.score;
+            document.getElementById('level').textContent = gameState.level;
+            document.getElementById('experience').textContent = gameState.experience;
+            document.getElementById('nextLevel').textContent = gameState.nextLevelExp;
+            document.getElementById('enemiesKilled').textContent = gameState.enemiesKilled;
+        }
+        
+        // 게임 오버
+        function gameOver() {
+            gameState.gameOver = true;
+            document.getElementById('finalScore').textContent = gameState.score;
+            document.getElementById('gameOver').style.display = 'block';
+        }
+        
+        // 게임 재시작
+        function restartGame() {
+            location.reload();
+        }
+        
+        // 키보드 입력
+        document.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            
+            if (e.code === 'Space') {
+                throwDagger();
+            }
+            
+            if (e.key >= '1' && e.key <= '5') {
+                const types = ['normal', 'fire', 'ice', 'poison', 'lightning'];
+                const type = types[parseInt(e.key) - 1];
+                currentDaggerType = type;
+                
+                document.querySelectorAll('.dagger-button').forEach(b => b.classList.remove('active'));
+                document.querySelector(`[data-type="${type}"]`).classList.add('active');
+            }
+            
+            if (e.code === 'KeyR') {
+                if (gameState.reloading) {
+                    gameState.daggerCount = 20;
+                    gameState.reloading = false;
+                    updateUI();
+                }
+            }
+            
+            if (e.code === 'KeyM') {
+                changeMap();
+            }
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+        
+        // 단검 버튼 클릭
+        document.querySelectorAll('.dagger-button').forEach(button => {
+            button.addEventListener('click', () => {
+                const type = button.dataset.type;
+                currentDaggerType = type;
+                document.querySelectorAll('.dagger-button').forEach(b => b.classList.remove('active'));
+                button.classList.add('active');
+            });
+        });
+        
+        // 맵 변경
+        function changeMap() {
+            gameState.currentMap = (gameState.currentMap % 5) + 1;
+            ground.material.color.setHex(mapColors[gameState.currentMap]);
+            
+            // 기존 적들 제거
+            enemies.forEach(enemy => {
+                scene.remove(enemy.mesh);
+            });
+            enemies.length = 0;
+            
+            // 새로운 적 생성
+            createEnemy();
+        }
+        
+        // 플레이어 이동 업데이트 (개선된 이동)
+        function updatePlayerMovement() {
+            if (keys['KeyA']) {
+                player.velocityX = -player.speed;
+            } else if (keys['KeyD']) {
+                player.velocityX = player.speed;
+            } else {
+                player.velocityX = 0;
+            }
+            
+            if (keys['KeyW']) {
+                player.velocityZ = -player.speed;
+            } else if (keys['KeyS']) {
+                player.velocityZ = player.speed;
+            } else {
+                player.velocityZ = 0;
+            }
+            
+            if (keys['KeyQ'] && player.onGround && player.canJump) {
+                player.velocityY = player.jumpPower;
+                player.onGround = false;
+                player.canJump = false;
+            }
+            
+            // 중력 적용
+            player.velocityY -= 0.02;
+            player.y += player.velocityY;
+            
+            // 바닥 충돌 체크
+            if (player.y < 1) {
+                player.y = 1;
+                player.velocityY = 0;
+                player.onGround = true;
+                player.canJump = true;
+            }
+            
+            // 플레이어 위치 업데이트
+            player.x += player.velocityX;
+            player.z += player.velocityZ;
+            player.mesh.position.set(player.x, player.y, player.z);
+            
+            // 카메라가 플레이어를 따라가도록 (개선된 시점)
+            camera.position.x = player.x;
+            camera.position.z = player.z + 15;
+            camera.position.y = player.y + 12;
+            camera.lookAt(player.mesh.position);
+        }
+        
+        // 적 업데이트 (개선된 AI)
+        function updateEnemies() {
+            enemies.forEach(enemy => {
+                // 플레이어를 향해 이동
+                const dx = player.x - enemy.mesh.position.x;
+                const dz = player.z - enemy.mesh.position.z;
+                const distance = Math.sqrt(dx * dx + dz * dz);
+                
+                if (distance > 0.5) {
+                    enemy.mesh.position.x += (dx / distance) * enemy.speed;
+                    enemy.mesh.position.z += (dz / distance) * enemy.speed;
+                }
+                
+                // 적이 플레이어에 닿으면 데미지
+                if (distance < 1.5) {
+                    gameState.health -= 1;
+                    if (gameState.health <= 0) {
+                        gameOver();
+                    }
+                    updateUI();
+                }
+            });
+        }
+        
+        // 단검 업데이트
+        function updateDaggers() {
+            daggers.forEach((dagger, index) => {
+                dagger.mesh.position.x += dagger.velocityX;
+                dagger.mesh.position.z += dagger.velocityZ;
+                
+                // 화면 밖으로 나가면 제거
+                if (Math.abs(dagger.mesh.position.x) > 30 || Math.abs(dagger.mesh.position.z) > 30) {
+                    scene.remove(dagger.mesh);
+                    daggers.splice(index, 1);
+                }
+            });
+        }
+        
+        // 파티클 업데이트 (개선된 효과)
+        function updateParticles() {
+            particles.forEach((particle, index) => {
+                particle.position.x += particle.velocityX;
+                particle.position.y += particle.velocityY;
+                particle.position.z += particle.velocityZ;
+                
+                particle.velocityY -= 0.01; // 중력
+                particle.life--;
+                
+                if (particle.life <= 0) {
+                    scene.remove(particle);
+                    particles.splice(index, 1);
+                }
+            });
+        }
+        
+        // 재장전 업데이트
+        function updateReload() {
+            if (gameState.reloading) {
+                gameState.reloadTimer--;
+                if (gameState.reloadTimer <= 0) {
+                    gameState.daggerCount = 20;
+                    gameState.reloading = false;
+                    updateUI();
+                }
+            }
+        }
+        
+        // 적 생성 타이머
+        let enemySpawnTimer = 0;
+        let enemySpawnDelay = 300;
+        
+        // 게임 루프
+        function gameLoop() {
+            if (gameState.gameOver) return;
+            
+            updatePlayerMovement();
+            updateDaggers();
+            updateEnemies();
+            updateParticles();
+            updateReload();
+            checkCollisions();
+            
+            // 적 생성
+            if (enemies.length === 0) {
+                enemySpawnTimer++;
+                if (enemySpawnTimer >= enemySpawnDelay) {
+                    createEnemy();
+                    enemySpawnTimer = 0;
+                }
+            }
+            
+            renderer.render(scene, camera);
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // 윈도우 리사이즈
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        // 게임 시작
+        gameLoop();
+        updateUI();
+        createEnemy();
+        
+        console.log("🗿 골렘의 3D RPG 단검 게임이 준비되었습니다!");
+    </script>
+</body>
+</html> 
